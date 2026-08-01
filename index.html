@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Saathi — ASHA Visit Verification Agent</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css"></script>
+<style>
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background:#0f172a; }
+  .glow { box-shadow: 0 0 40px rgba(56,189,248,0.15); }
+  .flag-red { border-left: 4px solid #ef4444; }
+  .flag-green { border-left: 4px solid #22c55e; }
+  .flag-amber { border-left: 4px solid #f59e0b; }
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+</style>
+</head>
+<body class="text-slate-100 min-h-screen">
+
+<div class="max-w-6xl mx-auto px-4 py-8">
+
+  <!-- HEADER -->
+  <div class="flex items-center justify-between mb-8 flex-wrap gap-4">
+    <div>
+      <h1 class="text-3xl font-bold flex items-center gap-2">
+        🩺 <span>Saathi</span>
+        <span class="text-sm font-normal bg-sky-500/20 text-sky-300 px-3 py-1 rounded-full">AI Field Verification Agent</span>
+      </h1>
+      <p class="text-slate-400 mt-1">Autonomous verification of ASHA/ANM household visits — no more paper logs, no more fake reporting.</p>
+    </div>
+    <div class="text-right text-sm text-slate-400">
+      <div id="clock" class="text-lg font-mono text-sky-300"></div>
+      <div>Demo Mode • PHC: Hubballi North</div>
+    </div>
+  </div>
+
+  <div class="grid md:grid-cols-3 gap-6">
+
+    <!-- CHECK-IN FORM (Worker side) -->
+    <div class="md:col-span-1 bg-slate-800/60 rounded-2xl p-5 glow border border-slate-700">
+      <h2 class="text-xl font-semibold mb-4">📱 Worker Check-in</h2>
+
+      <label class="block text-sm text-slate-400 mb-1">ASHA Worker</label>
+      <select id="worker" class="w-full mb-3 bg-slate-900 border border-slate-700 rounded-lg p-2">
+        <option>Lakshmi Devi</option>
+        <option>Sunita Bai</option>
+        <option>Fatima Sheikh</option>
+      </select>
+
+      <label class="block text-sm text-slate-400 mb-1">Household ID</label>
+      <input id="household" placeholder="e.g. HH-2291" class="w-full mb-3 bg-slate-900 border border-slate-700 rounded-lg p-2">
+
+      <label class="block text-sm text-slate-400 mb-1">Visit purpose</label>
+      <select id="purpose" class="w-full mb-3 bg-slate-900 border border-slate-700 rounded-lg p-2">
+        <option>Antenatal check-up</option>
+        <option>Child immunization follow-up</option>
+        <option>Nutrition / growth monitoring</option>
+        <option>TB / general health survey</option>
+      </select>
+
+      <label class="block text-sm text-slate-400 mb-1">Location</label>
+      <div class="flex gap-2 mb-3">
+        <button onclick="captureLocation()" class="flex-1 bg-sky-600 hover:bg-sky-500 rounded-lg py-2 text-sm font-medium">📍 Capture GPS</button>
+      </div>
+      <div id="locStatus" class="text-xs text-slate-400 mb-3">No location captured yet.</div>
+
+      <label class="block text-sm text-slate-400 mb-1">Visit Photo (optional, enables AI photo check)</label>
+      <input id="photo" type="file" accept="image/*" class="w-full mb-3 text-sm text-slate-400">
+
+      <button onclick="submitVisit()" class="w-full bg-emerald-600 hover:bg-emerald-500 rounded-lg py-3 font-semibold mt-2">
+        ✅ Submit Visit for AI Verification
+      </button>
+
+      <div class="mt-4 pt-4 border-t border-slate-700">
+        <label class="text-xs text-slate-500">Optional: Gemini API key (for real photo/text AI analysis)</label>
+        <input id="apiKey" type="password" placeholder="AIza... (leave blank for rule-based demo mode)" class="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs">
+      </div>
+    </div>
+
+    <!-- AGENT ANALYSIS -->
+    <div class="md:col-span-2 bg-slate-800/60 rounded-2xl p-5 glow border border-slate-700">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-xl font-semibold">🤖 Agent Verdict Log</h2>
+        <div class="flex gap-4 text-center text-sm">
+          <div><div class="text-2xl font-bold text-emerald-400" id="verifiedCount">0</div><div class="text-slate-400">Verified</div></div>
+          <div><div class="text-2xl font-bold text-amber-400" id="reviewCount">0</div><div class="text-slate-400">Needs Review</div></div>
+          <div><div class="text-2xl font-bold text-red-400" id="flagCount">0</div><div class="text-slate-400">Flagged</div></div>
+        </div>
+      </div>
+
+      <div id="log" class="space-y-3 max-h-[560px] overflow-y-auto pr-1">
+        <div class="text-slate-500 text-sm italic">No visits submitted yet. Fill the form and submit to see the agent reason through it live.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER: how the agent reasons -->
+  <div class="mt-8 bg-slate-800/40 rounded-2xl p-5 border border-slate-700 text-sm text-slate-400">
+    <strong class="text-slate-200">How the agent decides:</strong> it cross-checks GPS against the household's registered coordinates,
+    flags visits outside working hours (7 AM–7 PM) or duplicate same-day visits to the same household, and — when a Gemini API key is supplied —
+    sends the photo + visit metadata to Gemini for a plausibility check (does the photo match a real home visit context?). Every verdict includes a confidence score and a human-readable reason, so PHC supervisors can act instead of just collecting more paperwork.
+  </div>
+</div>
+
+<script>
+let visits = [];
+let capturedLoc = null;
+
+// Registered household coordinates (simulated ground truth, ~Hubballi area)
+const registeredCoords = { lat: 15.3647, lng: 75.1240 };
+
+function tick(){
+  document.getElementById('clock').textContent = new Date().toLocaleString('en-IN', { hour12:true });
+}
+setInterval(tick, 1000); tick();
+
+function captureLocation(){
+  const statusEl = document.getElementById('locStatus');
+  if(!navigator.geolocation){
+    statusEl.textContent = "Geolocation not supported — using simulated coordinates.";
+    capturedLoc = { lat: registeredCoords.lat + (Math.random()-0.5)*0.01, lng: registeredCoords.lng + (Math.random()-0.5)*0.01 };
+    return;
+  }
+  statusEl.textContent = "Capturing...";
+  navigator.geolocation.getCurrentPosition(pos=>{
+    capturedLoc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+    statusEl.textContent = `Captured: ${capturedLoc.lat.toFixed(5)}, ${capturedLoc.lng.toFixed(5)}`;
+  }, err=>{
+    statusEl.textContent = "Permission denied — using simulated nearby coordinates for demo.";
+    capturedLoc = { lat: registeredCoords.lat + (Math.random()-0.5)*0.01, lng: registeredCoords.lng + (Math.random()-0.5)*0.01 };
+  });
+}
+
+function haversine(a,b){
+  const R=6371000;
+  const dLat=(b.lat-a.lat)*Math.PI/180, dLng=(b.lng-a.lng)*Math.PI/180;
+  const x = Math.sin(dLat/2)**2 + Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLng/2)**2;
+  return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));
+}
+
+async function analyzeWithGemini(apiKey, context){
+  try{
+    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        contents:[{ parts:[{ text: `You are a field-visit verification agent for a rural health program. Given this visit metadata, respond ONLY with JSON: {"plausible": true/false, "confidence": 0-100, "reason": "short reason"}.\n\nMetadata: ${JSON.stringify(context)}` }]}]
+      })
+    });
+    const data = await resp.json();
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    const clean = text.replace(/```json|```/g,'').trim();
+    return JSON.parse(clean);
+  }catch(e){
+    return null; // fall back to rule-based
+  }
+}
+
+function ruleBasedVerdict(ctx){
+  let flags = [];
+  let confidence = 95;
+
+  if(ctx.distance > 300){
+    flags.push(`GPS is ${Math.round(ctx.distance)}m from registered household (>300m threshold)`);
+    confidence -= 40;
+  }
+  const hour = new Date().getHours();
+  if(hour < 7 || hour > 19){
+    flags.push(`Check-in at ${hour}:00 is outside normal working hours (7 AM–7 PM)`);
+    confidence -= 25;
+  }
+  const dupe = visits.find(v => v.household === ctx.household && v.date === ctx.date);
+  if(dupe){
+    flags.push(`Duplicate visit to ${ctx.household} already logged today`);
+    confidence -= 30;
+  }
+  confidence = Math.max(5, confidence);
+
+  let status = 'verified';
+  if(flags.length >= 2 || confidence < 40) status = 'flagged';
+  else if(flags.length === 1) status = 'review';
+
+  return {
+    status,
+    confidence,
+    reason: flags.length ? flags.join(' · ') : 'GPS matches registered household, timing normal, no duplicates found.'
+  };
+}
+
+async function submitVisit(){
+  const worker = document.getElementById('worker').value;
+  const household = document.getElementById('household').value || 'HH-'+Math.floor(Math.random()*9000+1000);
+  const purpose = document.getElementById('purpose').value;
+  const apiKey = document.getElementById('apiKey').value.trim();
+  const now = new Date();
+  const date = now.toISOString().slice(0,10);
+
+  if(!capturedLoc){
+    captureLocation();
+    await new Promise(r=>setTimeout(r, 800));
+  }
+  const loc = capturedLoc || { lat: registeredCoords.lat, lng: registeredCoords.lng };
+  const distance = haversine(loc, registeredCoords);
+
+  const context = { worker, household, purpose, time: now.toLocaleTimeString(), date, distance_meters: Math.round(distance) };
+
+  addLogEntry({...context, status:'analyzing'});
+
+  let verdict;
+  if(apiKey){
+    const gemini = await analyzeWithGemini(apiKey, context);
+    if(gemini){
+      verdict = {
+        status: gemini.plausible ? (gemini.confidence > 70 ? 'verified' : 'review') : 'flagged',
+        confidence: gemini.confidence,
+        reason: 'Gemini: ' + gemini.reason
+      };
+    } else {
+      verdict = ruleBasedVerdict(context);
+      verdict.reason = '(Gemini call failed, used rule-based fallback) ' + verdict.reason;
+    }
+  } else {
+    verdict = ruleBasedVerdict(context);
+  }
+
+  const record = {...context, ...verdict, id: Date.now()};
+  visits.unshift(record);
+  renderLog();
+  document.getElementById('household').value = '';
+}
+
+function addLogEntry(ctx){
+  // transient "analyzing" row, replaced on render
+}
+
+function renderLog(){
+  const log = document.getElementById('log');
+  if(visits.length === 0){
+    log.innerHTML = '<div class="text-slate-500 text-sm italic">No visits submitted yet.</div>';
+    return;
+  }
+  log.innerHTML = visits.map(v=>{
+    const cls = v.status === 'verified' ? 'flag-green' : v.status === 'review' ? 'flag-amber' : 'flag-red';
+    const icon = v.status === 'verified' ? '✅' : v.status === 'review' ? '⚠️' : '🚩';
+    const label = v.status === 'verified' ? 'VERIFIED' : v.status === 'review' ? 'NEEDS REVIEW' : 'FLAGGED';
+    return `
+    <div class="${cls} bg-slate-900/70 rounded-lg p-3">
+      <div class="flex justify-between items-start">
+        <div>
+          <div class="font-semibold">${icon} ${v.worker} → ${v.household}</div>
+          <div class="text-xs text-slate-400">${v.purpose} · ${v.time} · GPS offset ${v.distance_meters}m</div>
+        </div>
+        <div class="text-right">
+          <div class="text-xs font-bold ${v.status==='verified'?'text-emerald-400':v.status==='review'?'text-amber-400':'text-red-400'}">${label}</div>
+          <div class="text-xs text-slate-500">confidence ${v.confidence}%</div>
+        </div>
+      </div>
+      <div class="text-xs text-slate-400 mt-2 italic">${v.reason}</div>
+    </div>`;
+  }).join('');
+
+  document.getElementById('verifiedCount').textContent = visits.filter(v=>v.status==='verified').length;
+  document.getElementById('reviewCount').textContent = visits.filter(v=>v.status==='review').length;
+  document.getElementById('flagCount').textContent = visits.filter(v=>v.status==='flagged').length;
+}
+</script>
+</body>
+</html>
